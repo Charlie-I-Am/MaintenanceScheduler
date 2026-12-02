@@ -5,6 +5,7 @@
 <h1 class="h3 mb-3">{{ 'Edit' if item else 'Add' }} Equipment</h1>
 
 <form method="post" class="card p-4" style="max-width: 560px;">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="mb-3">
     <label class="form-label">Name</label>
     <input type="text" name="name" class="form-control" required value="{{ item.name if item else '' }}">

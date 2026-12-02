@@ -5,6 +5,7 @@
 <h1 class="h3 mb-3">{{ 'Edit' if task else 'New' }} Maintenance Task</h1>
 
 <form method="post" class="card p-4" style="max-width: 640px;">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="mb-3">
     <label class="form-label">Applies to</label>
     <select name="target" class="form-select" required>
@@ -97,7 +98,8 @@
 {% if task %}
 <form method="post" action="{{ url_for('task_delete', task_id=task.id) }}"
       class="mt-3" style="max-width: 640px;"
-      onsubmit="return confirm('Permanently delete this task? This cannot be undone.');">
+      data-confirm="Permanently delete this task? This cannot be undone.">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <button type="submit" class="btn btn-outline-danger">Delete Task</button>
 </form>
 {% endif %}

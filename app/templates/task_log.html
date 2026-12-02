@@ -14,7 +14,7 @@
   <tbody>
     {% for log in task.logs %}
     <tr>
-      <td>{{ log.timestamp.strftime('%b %d, %Y %H:%M') }}</td>
+      <td>{{ log.timestamp|localtime }}</td>
       <td>
         {% if log.event == 'created' %}<span class="badge bg-primary">Created</span>
         {% elif log.event == 'edited' %}<span class="badge bg-warning text-dark">Edited</span>

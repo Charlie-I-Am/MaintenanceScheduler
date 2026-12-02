@@ -1,10 +1,33 @@
-from datetime import datetime
+import os
+import sqlite3
 
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 
-from .tz import local_today
+from .tz import local_today, utc_now_naive
 
 db = SQLAlchemy()
+
+
+@event.listens_for(Engine, "connect")
+def _sqlite_pragmas(dbapi_conn, _record):
+    """Enforce foreign keys (off by default in SQLite) and wait a moment
+    instead of failing instantly when the DB is busy."""
+    if not isinstance(dbapi_conn, sqlite3.Connection):
+        return
+    cur = dbapi_conn.cursor()
+    cur.execute("PRAGMA foreign_keys=ON")
+    cur.execute("PRAGMA busy_timeout=5000")
+    # WAL needs shared-memory file support, which many bind mounts (Docker
+    # Desktop on Windows/Mac, NFS/SMB, some NAS volumes) don't provide, so it
+    # is opt-in: set SQLITE_WAL=1 only on a local Linux filesystem.
+    if os.environ.get("SQLITE_WAL") == "1":
+        try:
+            cur.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.Error:
+            pass
+    cur.close()
 
 CATEGORIES = ["Server", "Appliance", "Tool", "Vehicle", "HVAC", "Other"]
 FREQUENCY_TYPES = ["once", "days", "weeks", "months", "years"]
@@ -33,7 +56,7 @@ class EquipmentGroup(db.Model):
     name = db.Column(db.String(120), nullable=False)
     category = db.Column(db.String(50))  # optional, used for dashboard filtering
     description = db.Column(db.Text)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utc_now_naive)
 
     # Equipment items belonging to this group. Deleting a group does NOT
     # delete the equipment in it - it just un-groups them (see route logic).
@@ -62,8 +85,10 @@ class Equipment(db.Model):
     category = db.Column(db.String(50), nullable=False, default="Other")
     location = db.Column(db.String(120))
     notes = db.Column(db.Text)
-    group_id = db.Column(db.Integer, db.ForeignKey("equipment_group.id"), nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    group_id = db.Column(
+        db.Integer, db.ForeignKey("equipment_group.id"), nullable=True, index=True
+    )
+    created_at = db.Column(db.DateTime, default=utc_now_naive)
 
     tasks = db.relationship(
         "MaintenanceTask",
@@ -82,8 +107,12 @@ class MaintenanceTask(db.Model):
     # A task targets EXACTLY ONE of these: a single piece of equipment, or
     # an entire equipment group (so one task covers everything in the group
     # without duplicating it per item).
-    equipment_id = db.Column(db.Integer, db.ForeignKey("equipment.id"), nullable=True)
-    group_id = db.Column(db.Integer, db.ForeignKey("equipment_group.id"), nullable=True)
+    equipment_id = db.Column(
+        db.Integer, db.ForeignKey("equipment.id"), nullable=True, index=True
+    )
+    group_id = db.Column(
+        db.Integer, db.ForeignKey("equipment_group.id"), nullable=True, index=True
+    )
 
     title = db.Column(db.String(150), nullable=False)
     description = db.Column(db.Text)
@@ -91,7 +120,7 @@ class MaintenanceTask(db.Model):
     frequency_type = db.Column(db.String(20), nullable=False, default="once")
     frequency_interval = db.Column(db.Integer, default=1)
 
-    next_due_date = db.Column(db.Date, nullable=False)
+    next_due_date = db.Column(db.Date, nullable=False, index=True)
     reminder_days_before = db.Column(db.Integer, default=3, nullable=False)
 
     # Overrides EmailSettings.default_to_email if set
@@ -102,7 +131,7 @@ class MaintenanceTask(db.Model):
     last_sent_at = db.Column(db.DateTime)
     last_sent_for_due_date = db.Column(db.Date)
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utc_now_naive)
 
     logs = db.relationship(
         "TaskLog",
@@ -118,19 +147,21 @@ class MaintenanceTask(db.Model):
     @property
     def target_name(self):
         if self.is_group_task:
-            return self.group.name
+            return self.group.name if self.group else "(deleted)"
         return self.equipment.name if self.equipment else "(deleted)"
 
     @property
     def target_category(self):
         if self.is_group_task:
-            return self.group.category or "Group"
+            return (self.group.category if self.group else None) or "Group"
         return self.equipment.category if self.equipment else "Other"
 
     @property
     def target_subtitle(self):
         """Secondary line shown under the target name in the UI."""
         if self.is_group_task:
+            if not self.group:
+                return "Group"
             return f"Group \u00b7 {self.group.item_count} {pluralize('item', self.group.item_count)}"
         parts = [self.equipment.category] if self.equipment else []
         if self.equipment and self.equipment.location:
@@ -174,13 +205,13 @@ class TaskLog(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     task_id = db.Column(
-        db.Integer, db.ForeignKey("maintenance_task.id"), nullable=False
+        db.Integer, db.ForeignKey("maintenance_task.id"), nullable=False, index=True
     )
     due_date = db.Column(db.Date, nullable=False)
     event = db.Column(
         db.String(30)
-    )  # created, reminder_sent, reminder_failed, completed, test_email
-    timestamp = db.Column(db.DateTime, default=datetime.utcnow)
+    )  # created, edited, reminder_sent, reminder_failed, completed
+    timestamp = db.Column(db.DateTime, default=utc_now_naive)
     note = db.Column(db.Text)
 
 
@@ -202,7 +233,7 @@ class EmailSettings(db.Model):
     check_interval_minutes = db.Column(db.Integer, default=60, nullable=False)
 
     updated_at = db.Column(
-        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+        db.DateTime, default=utc_now_naive, onupdate=utc_now_naive
     )
 
     @staticmethod

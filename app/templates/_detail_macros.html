@@ -1,0 +1,13 @@
+{% macro field_row(field, label, last=False) %}
+<div class="field-row d-flex align-items-start {{ '' if last else 'border-bottom' }} py-2" data-field="{{ field }}">
+  <div class="text-muted small detail-label">{{ label }}</div>
+  <div class="field-value flex-grow-1">&nbsp;</div>
+</div>
+{% endmacro %}
+
+{% macro readonly_row(role, label, last=False) %}
+<div class="d-flex align-items-start {{ '' if last else 'border-bottom' }} py-2">
+  <div class="text-muted small detail-label">{{ label }}</div>
+  <div class="flex-grow-1" data-role="{{ role }}">&nbsp;</div>
+</div>
+{% endmacro %}

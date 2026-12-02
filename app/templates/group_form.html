@@ -5,6 +5,7 @@
 <h1 class="h3 mb-3">{{ 'Edit' if group else 'Add' }} Equipment Group</h1>
 
 <form method="post" class="card p-4" style="max-width: 560px;">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="mb-3">
     <label class="form-label">Group name</label>
     <input type="text" name="name" class="form-control" required

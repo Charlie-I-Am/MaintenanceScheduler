@@ -16,7 +16,7 @@
 
 {% macro equipment_card(item) %}
   <div class="col-md-6 col-lg-4">
-    <div class="card h-100">
+    <div class="card h-100 detail-card" data-id="{{ item.id }}">
       <div class="card-body">
         <div class="d-flex justify-content-between align-items-center">
           <h5 class="card-title mb-0">{{ item.name }}</h5>
@@ -29,7 +29,8 @@
       <div class="card-footer bg-white d-flex justify-content-between">
         <a href="{{ url_for('equipment_edit', eq_id=item.id) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
         <form method="post" action="{{ url_for('equipment_delete', eq_id=item.id) }}"
-              onsubmit="return confirm('Delete {{ item.name }} and all its tasks?');">
+              data-confirm="Delete {{ item.name }} and all its tasks?">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="icon-btn icon-btn-danger" title="Delete equipment" aria-label="Delete equipment">
             <span class="icon" style="--icon-url: url('{{ url_for('static', filename='icons/delete.svg') }}')"></span>
           </button>
@@ -76,5 +77,68 @@
   </div>
 </div>
 {% endif %}
+
+{% from "_detail_macros.html" import field_row, readonly_row %}
+
+<div class="modal fade" id="detailModal" tabindex="-1" aria-hidden="true"
+  data-categories='{{ CATEGORIES | tojson }}'
+  data-group-options='{{ group_options | tojson }}'>
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title mb-0">Equipment Details</h5>
+          <div class="text-muted small" data-role="subtitle">&nbsp;</div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="text-muted small mb-3">Double-click any value below to edit it. Press Enter or click away to save, Esc to cancel.</p>
+        {{ field_row('name', 'Name') }}
+        {{ field_row('category', 'Category') }}
+        {{ field_row('group_id', 'Group') }}
+        {{ field_row('location', 'Location') }}
+        {{ field_row('notes', 'Notes') }}
+        {{ readonly_row('tasks', 'Tasks', last=True) }}
+      </div>
+      <div class="modal-footer">
+        <span class="small me-auto" data-role="save-status"></span>
+        <a href="#" data-role="edit-link" class="btn btn-outline-secondary btn-sm">Full edit page</a>
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/detail-modal.js') }}"></script>
+<script>
+window.addEventListener('load', function () {
+  const modalEl = document.getElementById('detailModal');
+  const CATEGORIES = JSON.parse(modalEl.dataset.categories);
+  const GROUP_OPTIONS = JSON.parse(modalEl.dataset.groupOptions);
+
+  createDetailModal({
+    modalId: 'detailModal',
+    cardSelector: '.detail-card',
+    baseUrl: '/equipment',
+    fields: {
+      name:     { type: 'text' },
+      category: { type: 'select', options: CATEGORIES.map(c => ({ value: c, label: c })) },
+      group_id: { type: 'select',
+                  options: [{ value: '', label: 'No group' }, ...GROUP_OPTIONS],
+                  display: (raw, d) => d.group_name,
+                  empty: '(no group)' },
+      location: { type: 'text', empty: '(no location)' },
+      notes:    { type: 'textarea', empty: '(no notes)' },
+    },
+    onPopulate(d, modalEl) {
+      modalEl.querySelector('[data-role="subtitle"]').textContent =
+        d.category + (d.group_name ? ' · ' + d.group_name : '');
+      modalEl.querySelector('[data-role="edit-link"]').href = `/equipment/${d.id}/edit`;
+      createDetailModal.renderTaskList(modalEl.querySelector('[data-role="tasks"]'), d.tasks);
+    },
+  });
+});
+</script>
 
 {% endblock %}

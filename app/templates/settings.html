@@ -2,9 +2,15 @@
 {% block title %}Email Settings{% endblock %}
 {% block content %}
 
-<h1 class="h3 mb-3">Email Settings</h1>
+<h1 class="h3 mb-3">Settings</h1>
 
-<form method="post" class="card p-4 mb-4" style="max-width: 640px;">
+<div class="row g-4">
+<div class="col-lg-7">
+
+<h2 class="h5 text-muted mb-2">Email</h2>
+
+<form method="post" class="card p-4 mb-4">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <h5 class="mb-3">SMTP Server</h5>
   <div class="row g-3">
     <div class="col-md-8">
@@ -27,6 +33,12 @@
       <label class="form-label">SMTP Password</label>
       <input type="password" name="smtp_password" class="form-control" placeholder="{{ '(unchanged)' if settings.smtp_password else '' }}">
       <div class="form-text">Leave blank to keep the current password.</div>
+      {% if settings.smtp_password %}
+      <div class="form-check mt-1">
+        <input class="form-check-input" type="checkbox" name="clear_smtp_password" id="clear_smtp_password">
+        <label class="form-check-label small" for="clear_smtp_password">Remove the saved password</label>
+      </div>
+      {% endif %}
     </div>
   </div>
 
@@ -65,12 +77,67 @@
   <button type="submit" class="btn btn-primary">Save Settings</button>
 </form>
 
-<div class="card p-4" style="max-width: 640px;">
+<div class="card p-4 mb-4">
   <h5 class="mb-3">Send a Test Email</h5>
   <form method="post" action="{{ url_for('settings_test') }}" class="d-flex gap-2">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="email" name="test_to" class="form-control" placeholder="{{ settings.default_to_email or 'recipient@example.com' }}">
     <button class="btn btn-outline-primary text-nowrap">Send Test</button>
   </form>
 </div>
+
+</div><!-- /email column -->
+
+<div class="col-lg-5">
+
+<h2 class="h5 text-muted mb-2">Server</h2>
+
+<div class="card p-4 mb-4">
+  <h5 class="mb-3">Server Settings</h5>
+
+  <div class="text-muted small text-uppercase mb-1">Identity</div>
+  <dl class="row mb-3">
+    <dt class="col-sm-4 text-muted fw-normal">Hostname</dt>
+    <dd class="col-sm-8"><code>{{ server.hostname }}</code></dd>
+    <dt class="col-sm-4 text-muted fw-normal">App version</dt>
+    <dd class="col-sm-8">v{{ server.version }}</dd>
+    <dt class="col-sm-4 text-muted fw-normal">Platform</dt>
+    <dd class="col-sm-8">{{ server.platform }}</dd>
+    <dt class="col-sm-4 text-muted fw-normal">Python</dt>
+    <dd class="col-sm-8">{{ server.python }}</dd>
+    <dt class="col-sm-4 text-muted fw-normal">Database</dt>
+    <dd class="col-sm-8"><code>{{ server.database_path }}</code></dd>
+    <dt class="col-sm-4 text-muted fw-normal">Started</dt>
+    <dd class="col-sm-8">{{ server.started }} <span class="text-muted">(up {{ server.uptime }})</span></dd>
+    <dt class="col-sm-4 text-muted fw-normal">Login required</dt>
+    <dd class="col-sm-8">
+      {% if server.auth_enabled %}<span class="badge bg-success">Enabled</span>
+      {% else %}<span class="badge bg-secondary">Disabled</span>{% endif %}
+    </dd>
+  </dl>
+
+  <hr class="mt-0">
+
+  <div class="text-muted small text-uppercase mb-1">Timezone</div>
+  <dl class="row mb-2">
+    <dt class="col-sm-4 text-muted fw-normal">Timezone</dt>
+    <dd class="col-sm-8">{{ tz.name }} <span class="text-muted">({{ tz.abbr }}, {{ tz.offset }})</span></dd>
+    <dt class="col-sm-4 text-muted fw-normal">Server time</dt>
+    <dd class="col-sm-8">{{ tz.now }}</dd>
+    <dt class="col-sm-4 text-muted fw-normal">Today's date</dt>
+    <dd class="col-sm-8">{{ tz.today }} <span class="text-muted">(used for due dates &amp; reminders)</span></dd>
+  </dl>
+  <div class="form-text">
+    {% if tz.env_value %}
+      Set by the <code>TZ</code> environment variable (<code>{{ tz.env_value }}</code>).
+    {% else %}
+      The <code>TZ</code> environment variable isn't set, so the app is using UTC.
+    {% endif %}
+    To change it, update <code>TZ</code> (e.g. <code>TZ=America/Chicago</code>) in your container or environment and restart.
+  </div>
+</div>
+
+</div><!-- /server column -->
+</div><!-- /row -->
 
 {% endblock %}

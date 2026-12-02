@@ -75,3 +75,23 @@ body {
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-position: center;
 }
+
+.detail-card,
+.task-row {
+  cursor: pointer;
+}
+
+.detail-card {
+  transition: transform 0.1s ease, box-shadow 0.15s ease;
+}
+
+.detail-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.12);
+}
+
+/* Label column in the detail modals (replaces repeated inline styles) */
+.detail-label {
+  width: 150px;
+  flex-shrink: 0;
+}

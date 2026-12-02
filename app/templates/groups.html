@@ -18,7 +18,7 @@ and assign one maintenance task to the whole group instead of duplicating it per
 <div class="row g-3">
   {% for group in groups %}
   <div class="col-md-6 col-lg-4">
-    <div class="card h-100">
+    <div class="card h-100 detail-card" data-id="{{ group.id }}">
       <div class="card-body">
         <div class="d-flex justify-content-between align-items-center">
           <h5 class="card-title mb-0">📁 {{ group.name }}</h5>
@@ -30,8 +30,8 @@ and assign one maintenance task to the whole group instead of duplicating it per
       <div class="card-footer bg-white d-flex justify-content-between">
         <a href="{{ url_for('group_edit', group_id=group.id) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
         <form method="post" action="{{ url_for('group_delete', group_id=group.id) }}"
-              onsubmit="return confirm('Delete group {{ group.name }}? Its equipment will be kept but ungrouped, and its group-level tasks will be removed.');">
-          <!--<button class="btn btn-sm btn-outline-danger">Delete</button>-->
+              data-confirm="Delete group {{ group.name }}? Its equipment will be kept but ungrouped, and its group-level tasks will be removed.">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="icon-btn icon-btn-danger" title="Delete equipment group" aria-label="Delete group">
             <span class="icon" style="--icon-url: url('{{ url_for('static', filename='icons/delete.svg') }}')"></span>
           </button>
@@ -42,5 +42,65 @@ and assign one maintenance task to the whole group instead of duplicating it per
   {% endfor %}
 </div>
 {% endif %}
+
+{% from "_detail_macros.html" import field_row, readonly_row %}
+
+<div class="modal fade" id="detailModal" tabindex="-1" aria-hidden="true"
+     data-categories='{{ CATEGORIES | tojson }}'>
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title mb-0">Group Details</h5>
+          <div class="text-muted small" data-role="subtitle">&nbsp;</div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="text-muted small mb-3">Double-click any value below to edit it. Press Enter or click away to save, Esc to cancel.</p>
+        {{ field_row('name', 'Name') }}
+        {{ field_row('category', 'Category') }}
+        {{ field_row('description', 'Description') }}
+        {{ readonly_row('items', 'Equipment') }}
+        {{ readonly_row('tasks', 'Group tasks', last=True) }}
+      </div>
+      <div class="modal-footer">
+        <span class="small me-auto" data-role="save-status"></span>
+        <a href="#" data-role="edit-link" class="btn btn-outline-secondary btn-sm">Full edit page</a>
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/detail-modal.js') }}"></script>
+<script>
+window.addEventListener('load', function () {
+  const modalEl = document.getElementById('detailModal');
+  const CATEGORIES = JSON.parse(modalEl.dataset.categories);
+
+  createDetailModal({
+    modalId: 'detailModal',
+    cardSelector: '.detail-card',
+    baseUrl: '/groups',
+    fields: {
+      name:        { type: 'text' },
+      category:    { type: 'select',
+                     options: [{ value: '', label: 'Mixed / not specified' },
+                               ...CATEGORIES.map(c => ({ value: c, label: c }))],
+                     empty: 'Mixed / not specified' },
+      description: { type: 'textarea', empty: '(no description)' },
+    },
+    onPopulate(d, modalEl) {
+      const n = d.item_count;
+      modalEl.querySelector('[data-role="subtitle"]').textContent =
+        n + (n === 1 ? ' item' : ' items') + (d.category ? ' · ' + d.category : '');
+      modalEl.querySelector('[data-role="edit-link"]').href = `/groups/${d.id}/edit`;
+      createDetailModal.renderEquipmentList(modalEl.querySelector('[data-role="items"]'), d.equipment);
+      createDetailModal.renderTaskList(modalEl.querySelector('[data-role="tasks"]'), d.tasks);
+    },
+  });
+});
+</script>
 
 {% endblock %}

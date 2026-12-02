@@ -1,6 +1,8 @@
 import smtplib
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
+import ssl
+from email.message import EmailMessage
+
+from markupsafe import escape
 
 
 class EmailError(Exception):
@@ -10,6 +12,7 @@ class EmailError(Exception):
 def send_email(settings, to_addr, subject, body_text, body_html=None):
     """Send an email using the SMTP config stored in EmailSettings.
 
+    Certificates are verified for both STARTTLS and implicit SSL.
     Raises EmailError with a human-readable message on failure.
     """
     if not settings or not settings.smtp_host:
@@ -22,34 +25,41 @@ def send_email(settings, to_addr, subject, body_text, body_html=None):
         )
     if not settings.from_email:
         raise EmailError("No 'From' email address configured in Settings.")
+    if settings.smtp_username and not (settings.use_tls or settings.use_ssl):
+        raise EmailError(
+            "Refusing to send SMTP credentials without encryption. "
+            "Enable STARTTLS or SSL in Settings."
+        )
 
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = subject
-    msg["From"] = settings.from_email
-    msg["To"] = to_addr
-
-    msg.attach(MIMEText(body_text, "plain"))
+    msg = EmailMessage()
+    try:
+        # Collapse any newlines so a crafted title can't inject headers.
+        msg["Subject"] = " ".join(str(subject).split())
+        msg["From"] = settings.from_email
+        msg["To"] = to_addr
+    except ValueError as exc:
+        raise EmailError(f"Invalid email header: {exc}") from exc
+    msg.set_content(body_text)
     if body_html:
-        msg.attach(MIMEText(body_html, "html"))
+        msg.add_alternative(body_html, subtype="html")
 
     port = settings.smtp_port or (465 if settings.use_ssl else 587)
+    ctx = ssl.create_default_context()
 
     try:
         if settings.use_ssl:
-            server = smtplib.SMTP_SSL(settings.smtp_host, port, timeout=20)
+            server = smtplib.SMTP_SSL(settings.smtp_host, port, timeout=20, context=ctx)
         else:
             server = smtplib.SMTP(settings.smtp_host, port, timeout=20)
 
-        try:
+        with server:
             server.ehlo()
             if settings.use_tls and not settings.use_ssl:
-                server.starttls()
+                server.starttls(context=ctx)
                 server.ehlo()
             if settings.smtp_username:
                 server.login(settings.smtp_username, settings.smtp_password or "")
-            server.sendmail(settings.from_email, [to_addr], msg.as_string())
-        finally:
-            server.quit()
+            server.send_message(msg)
     except Exception as exc:
         raise EmailError(f"Failed to send email: {exc}") from exc
 
@@ -68,8 +78,9 @@ def build_reminder_email(task):
     else:
         due_phrase = f"is due in {fmt_count(days, 'day')}"
 
-    if task.is_group_task:
-        target_line = f"Equipment Group: {target_label} ({task.group.item_count} {pluralize('item', task.group.item_count)})"
+    if task.is_group_task and task.group:
+        n = task.group.item_count
+        target_line = f"Equipment Group: {target_label} ({n} {pluralize('item', n)})"
         items = task.group.equipment
         item_list_text = (
             "".join(f"  - {e.name} ({e.category})\n" for e in items)
@@ -78,7 +89,7 @@ def build_reminder_email(task):
         )
         item_list_html = (
             "".join(
-                f"<li>{e.name} <span style='color:#888'>({e.category})</span></li>"
+                f"<li>{escape(e.name)} <span style='color:#888'>({escape(e.category)})</span></li>"
                 for e in items
             )
             if items
@@ -107,16 +118,21 @@ def build_reminder_email(task):
         else ""
     )
 
+    # Everything user-supplied is escaped before going into the HTML body.
+    safe_title = escape(task.title)
+    safe_target_line = escape(target_line)
+    safe_desc = str(escape(task.description or "")).replace("\n", "<br>")
+
     html = f"""
     <div style="font-family:Arial,sans-serif;max-width:480px">
       <h2 style="margin-bottom:0">Maintenance Reminder</h2>
-      <p style="color:#555;margin-top:4px">{target_line}</p>
+      <p style="color:#555;margin-top:4px">{safe_target_line}</p>
       <table style="border-collapse:collapse;width:100%">
-        <tr><td style="padding:4px 0;color:#888">Task</td><td style="padding:4px 0"><b>{task.title}</b></td></tr>
+        <tr><td style="padding:4px 0;color:#888">Task</td><td style="padding:4px 0"><b>{safe_title}</b></td></tr>
         <tr><td style="padding:4px 0;color:#888">Due date</td><td style="padding:4px 0">{task.next_due_date.isoformat()}</td></tr>
         <tr><td style="padding:4px 0;color:#888">Status</td><td style="padding:4px 0">{due_phrase}</td></tr>
       </table>
-      <p>{(task.description or "").replace(chr(10), "<br>")}</p>
+      <p>{safe_desc}</p>
       {items_html_block}
     </div>
     """

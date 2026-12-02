@@ -3,7 +3,10 @@ services:
     image: ghcr.io/charlie-i-am/maintenancescheduler:latest
     container_name: maintenance-scheduler
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     ports:
+      # Behind a reverse proxy on the same host? Use "127.0.0.1:5000:5000".
       - "5000:5000"
     volumes:
       # All persistent data (SQLite DB) lives here on the host.
@@ -11,10 +14,11 @@ services:
       - ./data:/data
     environment:
       - TZ=America/Chicago
-      # Change this to a random string in production
-      - SECRET_KEY=please-change-this-secret-key
+      # Leave blank to auto-generate a random key (saved in ./data/secret_key),
+      # or set your own long random string. Placeholder values are ignored.
+      - SECRET_KEY=
       - DATABASE_PATH=/data/maintenance.db
-      # Optional: set both to enable simple HTTP basic auth on the whole app.
+      # Optional: set both to require a username/password sign-in page for the whole app.
       # Leave blank to disable auth (fine on a trusted home LAN).
-      - BASIC_AUTH_USER=
-      - BASIC_AUTH_PASS=
+      - BASIC_AUTH_USER=Admin
+      - BASIC_AUTH_PASS=12345
