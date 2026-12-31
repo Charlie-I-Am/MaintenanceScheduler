@@ -124,6 +124,19 @@ def _bad_request(message):
     return jsonify({"ok": False, "error": message}), 400
 
 
+def _json_payload():
+    """The request's JSON body, or {} if it isn't an object."""
+    payload = request.get_json(silent=True)
+    return payload if isinstance(payload, dict) else {}
+
+
+def _parse_due(value):
+    d = date.fromisoformat(value)
+    if not 2000 <= d.year <= 2200:
+        raise ValueError("year out of range")
+    return d
+
+
 def _load_secret_key(data_dir):
     """Use SECRET_KEY if it's a real value; otherwise generate a random key
     once and keep it in the data volume so sessions/CSRF survive restarts."""
@@ -184,6 +197,10 @@ def create_app():
 
     with app.app_context():
         db.create_all()
+        cols = [r[1] for r in db.session.execute(text("PRAGMA table_info(maintenance_task)"))]
+        if "anchor_day" not in cols:
+            db.session.execute(text("ALTER TABLE maintenance_task ADD COLUMN anchor_day INTEGER"))
+        
         for name, table, column in _INDEXES:
             db.session.execute(
                 text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({column})")
@@ -238,7 +255,11 @@ def _record_failure(ip):
             rec["until"] = now + LOGIN_WINDOW_SECONDS
             rec["n"] = 0
         if len(_login_failures) > 1000:  # keep the table small
-            for key in [k for k, r in _login_failures.items() if now - r["t"] > LOGIN_WINDOW_SECONDS]:
+            for key in [
+                k
+                for k, r in _login_failures.items()
+                if now - r["t"] > LOGIN_WINDOW_SECONDS
+            ]:
                 del _login_failures[key]
 
 
@@ -324,7 +345,9 @@ def register_auth(app):
                 error, status = "Incorrect username or password.", 401
 
         nxt = request.form.get("next") or request.args.get("next") or ""
-        return render_template("login.html", error=error, next=_safe_next(nxt) if nxt else ""), status
+        return render_template(
+            "login.html", error=error, next=_safe_next(nxt) if nxt else ""
+        ), status
 
     @app.route("/logout", methods=["POST"])
     def logout():
@@ -356,7 +379,7 @@ def _server_info(app):
         "platform": platform.platform() if auth else hidden,
         "python": sys.version.split()[0] if auth else hidden,
         "database_path": app.config.get("DATABASE_PATH", "") if auth else hidden,
-        "started": START_TIME.strftime("%b %d, %Y %H:%M UTC"),
+        "started": to_local(START_TIME),
         "uptime": uptime_text,
         "auth_enabled": auth,
     }
@@ -367,7 +390,7 @@ def _parse_target(form):
     """Parses the combined 'target' field ('equipment:5' or 'group:2') into
     (equipment_id, group_id). Returns (None, None) if missing or unknown."""
     kind, _, raw_id = form.get("target", "").partition(":")
-    if not raw_id.isdigit():
+    if not raw_id.isdecimal() or len(raw_id) > 18:
         return None, None
     rid = int(raw_id)
     if kind == "group" and db.session.get(EquipmentGroup, rid):
@@ -394,7 +417,7 @@ def parse_task_form(form):
         return None, "Invalid repeat setting."
 
     try:
-        due = date.fromisoformat(form.get("next_due_date", ""))
+        due = _parse_due(form.get("next_due_date", ""))
     except ValueError:
         return None, "Enter a valid due date."
 
@@ -429,7 +452,11 @@ def parse_equipment_form(form):
     raw_gid = form.get("group_id", "").strip()
     group_id = None
     if raw_gid:
-        if not raw_gid.isdigit() or db.session.get(EquipmentGroup, int(raw_gid)) is None:
+        if (
+            not raw_gid.isdecimal()
+            or len(raw_gid) > 18
+            or db.session.get(EquipmentGroup, int(raw_gid)) is None
+        ):
             return None, "That group no longer exists."
         group_id = int(raw_gid)
     return {
@@ -495,7 +522,9 @@ def register_routes(app):
     def handle_csrf_error(_exc):
         if request.is_json or request.path.endswith("/update-field"):
             return _bad_request("Your session expired. Reload the page and try again.")
-        flash("Your session expired or the form was invalid. Please try again.", "warning")
+        flash(
+            "Your session expired or the form was invalid. Please try again.", "warning"
+        )
         return redirect(url_for("dashboard"))
 
     @app.route("/healthz")
@@ -522,19 +551,20 @@ def register_routes(app):
             .all()
         )
 
+        # Category first, so the counters match the category being viewed.
+        if category_filter:
+            all_tasks = [t for t in all_tasks if t.target_category == category_filter]
+
         counts = {"overdue": 0, "due_soon": 0, "scheduled": 0, "completed": 0}
         for t in all_tasks:
-            counts[t.status] = counts.get(t.status, 0) + 1
+            counts[t.status] += 1
 
-        tasks = all_tasks
-        if category_filter:
-            tasks = [t for t in tasks if t.target_category == category_filter]
         if status_filter:
-            tasks = [t for t in tasks if t.status == status_filter]
+            tasks = [t for t in all_tasks if t.status == status_filter]
         else:
             # Default view hides completed tasks; pick "Completed" to see them.
-            tasks = [t for t in tasks if t.status != "completed"]
-
+            tasks = [t for t in all_tasks if t.status != "completed"]
+            
         return render_template(
             "index.html",
             tasks=tasks,
@@ -574,7 +604,9 @@ def register_routes(app):
             data, error = parse_equipment_form(request.form)
             if error:
                 flash(error, "danger")
-                return render_template("equipment_form.html", item=None, groups=groups), 400
+                return render_template(
+                    "equipment_form.html", item=None, groups=groups
+                ), 400
             eq = Equipment(**data)
             db.session.add(eq)
             db.session.commit()
@@ -590,7 +622,9 @@ def register_routes(app):
             data, error = parse_equipment_form(request.form)
             if error:
                 flash(error, "danger")
-                return render_template("equipment_form.html", item=eq, groups=groups), 400
+                return render_template(
+                    "equipment_form.html", item=eq, groups=groups
+                ), 400
             for key, value in data.items():
                 setattr(eq, key, value)
             db.session.commit()
@@ -636,11 +670,11 @@ def register_routes(app):
     @app.route("/equipment/<int:eq_id>/update-field", methods=["POST"])
     def equipment_update_field(eq_id):
         eq = db.get_or_404(Equipment, eq_id)
-        payload = request.get_json(silent=True) or {}
+        payload = _json_payload()
         field = payload.get("field")
         value = _json_value(payload)
 
-        if field not in EQUIPMENT_EDITABLE_FIELDS:
+        if not isinstance(field, str) or field not in EQUIPMENT_EDITABLE_FIELDS:
             return _bad_request("That field can't be edited here.")
 
         if field == "name":
@@ -657,6 +691,8 @@ def register_routes(app):
             if value == "":
                 eq.group_id = None
             else:
+                if len(value) > 18:
+                    return _bad_request("That value doesn't look right.")
                 try:
                     gid = int(value)
                 except ValueError:
@@ -752,11 +788,11 @@ def register_routes(app):
     @app.route("/groups/<int:group_id>/update-field", methods=["POST"])
     def group_update_field(group_id):
         group = db.get_or_404(EquipmentGroup, group_id)
-        payload = request.get_json(silent=True) or {}
+        payload = _json_payload()
         field = payload.get("field")
         value = _json_value(payload)
 
-        if field not in GROUP_EDITABLE_FIELDS:
+        if not isinstance(field, str) or field not in GROUP_EDITABLE_FIELDS:
             return _bad_request("That field can't be edited here.")
 
         if field == "name":
@@ -833,6 +869,10 @@ def register_routes(app):
             changed = [
                 f for f in tracked_fields if _norm(before[f]) != _norm(getattr(task, f))
             ]
+
+            if "next_due_date" in changed:
+                task.anchor_day = None
+
             if changed:
                 db.session.add(
                     TaskLog(
@@ -865,18 +905,26 @@ def register_routes(app):
             flash(f"'{task.title}' is already inactive.", "warning")
             return redirect(url_for("dashboard"))
 
+        # The page was showing an older due date: already completed or edited.
+        if request.form.get("due_date") != task.next_due_date.isoformat():
+            flash("That task was already updated.", "warning")
+            return redirect(url_for("dashboard"))
+
         old_due = task.next_due_date
         db.session.add(TaskLog(task_id=task.id, due_date=old_due, event="completed"))
 
         if task.is_recurring:
-            # Roll forward past today so a task completed several cycles late
-            # doesn't immediately show as overdue again.
+            task.anchor_day = task.anchor_day or old_due.day
             today = local_today()
-            nxt = compute_next_due(old_due, task.frequency_type, task.frequency_interval)
+            nxt = compute_next_due(
+                old_due, task.frequency_type, task.frequency_interval, task.anchor_day
+            )
             for _ in range(1000):
                 if nxt > today:
                     break
-                nxt = compute_next_due(nxt, task.frequency_type, task.frequency_interval)
+                nxt = compute_next_due(
+                    nxt, task.frequency_type, task.frequency_interval, task.anchor_day
+                )
             task.next_due_date = nxt
             task.last_sent_for_due_date = None
         else:
@@ -889,8 +937,15 @@ def register_routes(app):
     @app.route("/tasks/<int:task_id>/send-now", methods=["POST"])
     def task_send_now(task_id):
         task = db.get_or_404(MaintenanceTask, task_id)
+        if not task.active:
+            flash(f"'{task.title}' is already inactive.", "warning")
+            return redirect(url_for("dashboard"))
+                            
         ok, info = send_reminder_for_task(task, EmailSettings.get(), manual=True)
-        flash(f"Reminder email sent to {info}." if ok else info, "success" if ok else "danger")
+        flash(
+            f"Reminder email sent to {info}." if ok else info,
+            "success" if ok else "danger",
+        )
         return redirect(url_for("dashboard"))
 
     @app.route("/tasks/<int:task_id>/log")
@@ -934,11 +989,11 @@ def register_routes(app):
         Target (equipment/group) reassignment and the active toggle stay on the
         dedicated edit page - this only covers TASK_EDITABLE_FIELDS."""
         task = db.get_or_404(MaintenanceTask, task_id)
-        payload = request.get_json(silent=True) or {}
+        payload = _json_payload()
         field = payload.get("field")
         value = _json_value(payload)
 
-        if field not in TASK_EDITABLE_FIELDS:
+        if not isinstance(field, str) or field not in TASK_EDITABLE_FIELDS:
             return _bad_request("That field can't be edited here.")
 
         old_value = getattr(task, field)
@@ -948,12 +1003,14 @@ def register_routes(app):
                 if not value:
                     return _bad_request("Title can't be empty.")
                 if len(value) > MAX_TITLE:
-                    return _bad_request(f"Title must be {MAX_TITLE} characters or fewer.")
+                    return _bad_request(
+                        f"Title must be {MAX_TITLE} characters or fewer."
+                    )
                 task.title = value
             elif field == "description":
                 task.description = value[:MAX_TEXT]
             elif field == "next_due_date":
-                task.next_due_date = date.fromisoformat(value)
+                task.next_due_date = _parse_due(value)
             elif field == "reminder_days_before":
                 task.reminder_days_before = _clamp_int(value, 0, 0, 3650)
             elif field == "frequency_type":
@@ -970,6 +1027,8 @@ def register_routes(app):
             return _bad_request("That value doesn't look right.")
 
         if _norm(getattr(task, field)) != _norm(old_value):
+            if field == "next_due_date":
+                task.anchor_day = None
             db.session.add(
                 TaskLog(
                     task_id=task.id,
@@ -1000,6 +1059,17 @@ def register_routes(app):
                 error = "'From' address doesn't look like a valid email."
             elif default_to and not _valid_email(default_to):
                 error = "Default recipient doesn't look like a valid email."
+
+            new_host = form.get("smtp_host", "").strip()[:255]
+            if (
+                not error
+                and settings.smtp_password
+                and new_host != (settings.smtp_host or "")
+                and not form.get("smtp_password")
+                and "clear_smtp_password" not in form
+            ):
+                error = "Re-enter the SMTP password when changing the host."
+           
             if error:
                 flash(error, "danger")
                 return redirect(url_for("settings_page"))

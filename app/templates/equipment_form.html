@@ -14,7 +14,7 @@
     <label class="form-label">Category</label>
     <select name="category" class="form-select">
       {% for c in CATEGORIES %}
-        <option value="{{ c }}" {{ 'selected' if item and item.category==c else '' }}>{{ c }}</option>
+        <option value="{{ c }}" {{ 'selected' if (item.category if item else 'Other') == c else '' }}>{{ c }}</option>
       {% endfor %}
     </select>
   </div>

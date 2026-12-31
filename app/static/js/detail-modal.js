@@ -85,11 +85,12 @@
     }
 
     function open(id) {
+      currentData = null;
       currentId = id;
       setSaveStatus('Loading…');
       fetch(`${cfg.baseUrl}/${id}/data`)
-        .then(r => r.json())
-        .then(populate)
+        .then(r => { if (!r.ok) throw new Error(); return r.json(); })
+        .then(data => { if (id === currentId) populate(data); })
         .catch(() => setSaveStatus('Could not load details.', true));
       getModal().show();
     }
@@ -159,7 +160,7 @@
         saveField(row, input);
       });
       input.addEventListener('keydown', e => {
-        if (e.key === 'Escape') { settled = true; restoreDisplay(row, input); }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); settled = true; restoreDisplay(row, input); }
         else if (e.key === 'Enter' && def.type !== 'textarea') { e.preventDefault(); input.blur(); }
       });
       // Selects save immediately on change (no need to click away)
@@ -170,7 +171,7 @@
     modalEl.addEventListener('dblclick', e => {
       const valueEl = e.target.closest('.field-value');
       const row = valueEl && valueEl.closest('.field-row');
-      if (row && cfg.fields[row.dataset.field]) startEdit(valueEl);
+      if (currentData && row && cfg.fields[row.dataset.field]) startEdit(valueEl);
     });
 
     document.querySelectorAll(cfg.cardSelector).forEach(card => {

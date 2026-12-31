@@ -29,6 +29,7 @@ def _sqlite_pragmas(dbapi_conn, _record):
             pass
     cur.close()
 
+
 CATEGORIES = ["Server", "Appliance", "Tool", "Vehicle", "HVAC", "Other"]
 FREQUENCY_TYPES = ["once", "days", "weeks", "months", "years"]
 
@@ -103,6 +104,7 @@ class MaintenanceTask(db.Model):
     __tablename__ = "maintenance_task"
 
     id = db.Column(db.Integer, primary_key=True)
+    anchor_day = db.Column(db.Integer)
 
     # A task targets EXACTLY ONE of these: a single piece of equipment, or
     # an entire equipment group (so one task covers everything in the group
@@ -232,9 +234,7 @@ class EmailSettings(db.Model):
 
     check_interval_minutes = db.Column(db.Integer, default=60, nullable=False)
 
-    updated_at = db.Column(
-        db.DateTime, default=utc_now_naive, onupdate=utc_now_naive
-    )
+    updated_at = db.Column(db.DateTime, default=utc_now_naive, onupdate=utc_now_naive)
 
     @staticmethod
     def get():

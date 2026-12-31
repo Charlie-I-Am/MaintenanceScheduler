@@ -18,16 +18,16 @@ _scheduler = None
 RETRY_AFTER_FAILURE = timedelta(hours=6)
 
 
-def compute_next_due(current_due, frequency_type, interval):
+def compute_next_due(current_due, frequency_type, interval, anchor_day=None):
     interval = interval or 1
     if frequency_type == "days":
         return current_due + relativedelta(days=interval)
     if frequency_type == "weeks":
         return current_due + relativedelta(weeks=interval)
     if frequency_type == "months":
-        return current_due + relativedelta(months=interval)
+        return current_due + relativedelta(months=interval, day=anchor_day)
     if frequency_type == "years":
-        return current_due + relativedelta(years=interval)
+        return current_due + relativedelta(years=interval, day=anchor_day)
     return current_due  # 'once' - no advance
 
 
@@ -38,6 +38,9 @@ def send_reminder_for_task(task, settings, manual=False):
     subject, text, html = build_reminder_email(task)
     try:
         send_email(settings, to_addr, subject, text, html)
+        if not manual or task.days_until_due <= (task.reminder_days_before or 0):
+            task.last_sent_at = utc_now_naive()
+            task.last_sent_for_due_date = task.next_due_date
     except EmailError as exc:
         db.session.add(
             TaskLog(
@@ -50,8 +53,6 @@ def send_reminder_for_task(task, settings, manual=False):
         db.session.commit()
         return False, str(exc)
 
-    task.last_sent_at = utc_now_naive()
-    task.last_sent_for_due_date = task.next_due_date
     db.session.add(
         TaskLog(
             task_id=task.id,
@@ -110,7 +111,9 @@ def check_and_send_reminders(app):
 
             ok, info = send_reminder_for_task(task, settings)
             if ok:
-                log.info("Sent reminder for task %s (%s) to %s", task.id, task.title, info)
+                log.info(
+                    "Sent reminder for task %s (%s) to %s", task.id, task.title, info
+                )
             else:
                 log.warning("Failed to send reminder for task %s: %s", task.id, info)
 

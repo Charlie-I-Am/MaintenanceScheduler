@@ -109,7 +109,7 @@
     <dd class="col-sm-8"><code>{{ server.database_path }}</code></dd>
     <dt class="col-sm-4 text-muted fw-normal">Started</dt>
     <dd class="col-sm-8">{{ server.started }} <span class="text-muted">(up {{ server.uptime }})</span></dd>
-    <dt class="col-sm-4 text-muted fw-normal">Login required</dt>
+    <dt class="col-sm-4 text-muted fw-normal">Login</dt>
     <dd class="col-sm-8">
       {% if server.auth_enabled %}<span class="badge bg-success">Enabled</span>
       {% else %}<span class="badge bg-secondary">Disabled</span>{% endif %}

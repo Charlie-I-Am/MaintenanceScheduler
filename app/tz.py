@@ -3,8 +3,8 @@ from datetime import UTC, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 try:
-    APP_TZ = ZoneInfo(os.environ.get("TZ", "UTC"))
-except ZoneInfoNotFoundError:
+    APP_TZ = ZoneInfo((os.environ.get("TZ") or "UTC").lstrip(":"))
+except (ZoneInfoNotFoundError, ValueError):
     APP_TZ = ZoneInfo("UTC")
 
 

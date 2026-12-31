@@ -20,5 +20,16 @@ services:
       - DATABASE_PATH=/data/maintenance.db
       # Optional: set both to require a username/password sign-in page for the whole app.
       # Leave blank to disable auth (fine on a trusted home LAN).
-      - BASIC_AUTH_USER=Admin
-      - BASIC_AUTH_PASS=12345
+      - BASIC_AUTH_USER=
+      - BASIC_AUTH_PASS=
+    healthcheck:
+      # python:slim has no curl, so use Python. /healthz needs no login.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/healthz', timeout=5)"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s

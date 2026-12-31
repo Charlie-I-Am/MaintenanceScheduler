@@ -142,11 +142,12 @@ document.getElementById('statusFilter').addEventListener('change', applyDashboar
         <div class="d-flex flex-wrap gap-1 justify-content-end">
           {% if task.active %}
           <form method="post" action="{{ url_for('task_complete', task_id=task.id) }}" class="d-inline">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="due_date" value="{{ task.next_due_date.isoformat() }}">
             <button type="submit" class="btn btn-sm btn-outline-success" title="Mark complete">✓ Done</button>
           </form>
           <form method="post" action="{{ url_for('task_send_now', task_id=task.id) }}" class="d-inline">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="btn btn-sm btn-outline-primary" title="Send reminder email now">✉ Send</button>
           </form>
           {% endif %}
@@ -160,7 +161,7 @@ document.getElementById('statusFilter').addEventListener('change', applyDashboar
 
           <form method="post" action="{{ url_for('task_delete', task_id=task.id) }}" class="d-inline"
               data-confirm="Permanently delete &quot;{{ task.title }}&quot;? This cannot be undone.">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="icon-btn icon-btn-danger" title="Delete task permanently" aria-label="Delete task">
               <span class="icon" style="--icon-url: url('{{ url_for('static', filename='icons/delete.svg') }}')"></span>
             </button>
